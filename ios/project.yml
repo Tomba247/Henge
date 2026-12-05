@@ -159,8 +159,8 @@ targets:
             plutil -insert CFBundleName -string StikJIT "$PLIST"
             plutil -insert CFBundlePackageType -string FMWK "$PLIST"
             plutil -insert CFBundleInfoDictionaryVersion -string 6.0 "$PLIST"
-            plutil -insert CFBundleShortVersionString -string 1.9.0 "$PLIST"
-            plutil -insert CFBundleVersion -string 1.9.0 "$PLIST"
+            plutil -insert CFBundleShortVersionString -string 2.0.1 "$PLIST"
+            plutil -insert CFBundleVersion -string 2.0.1 "$PLIST"
             plutil -insert MinimumOSVersion -string 17.4 "$PLIST"
             plutil -insert CFBundleSupportedPlatforms -array "$PLIST"
             plutil -insert CFBundleSupportedPlatforms.0 -string iPhoneOS "$PLIST"
@@ -192,6 +192,6 @@ targets:
           - "$(inherited)"
           - "@executable_path/../../Frameworks"
     dependencies:
-      # StikJIT 1.9.0 (MPL-2.0, with idevice under MIT), unmodified; embedded by the app's Embed StikJIT.
+      # StikJIT 2.0.1 (MPL-2.0, with idevice under MIT), built by ci/build-stikjit.sh with the high-address patch; embedded by the app's Embed StikJIT.
       - framework: deps/StikJIT.xcframework
         embed: false

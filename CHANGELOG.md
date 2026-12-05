@@ -6,6 +6,18 @@ Every change keeps its original author in the git history.
 
 ## Unreleased
 
+### Built-in JIT on iOS 27
+- StikJIT is now 2.0.1, its iOS 27 release (was 1.9.0), with Henge's high-address patch.
+  The GitHub Actions build compiles it too, as Bitrise already did, instead of taking
+  Husk's vendored copy. On iOS 27.0.1 the 1.9.0 helper passed the setup check, then
+  never attached. StikJIT 2.0's own port lookup is turned off once Foundry has checked
+  a port.
+- A helper that hasn't attached after 90 seconds is now stopped. Before, it stayed
+  stuck, and a late attach could stack a second debugger on the next try's.
+- The helper's steps are now in henge.log ("jit-helper ... step:"), so a hang shows where
+  it stopped: no line between "prepare: ready" and "debugproxy answered" means the RSD
+  tunnel or debugproxy never answered.
+
 ### Microphone
 - Settings > Sound > Microphone gives the Mac this device's microphone: the virtual sound card
   (`devices/virtio_snd.c`) offers an input stream, filled from a RemoteIO input unit

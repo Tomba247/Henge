@@ -22,6 +22,15 @@ struct HengeJITRequest: Codable, Sendable {
     /// The port the device is currently advertising for RemotePairing. iOS picks
     /// a new one when it boots; nil means StikJIT's default.
     let rsdPort: UInt16?
+    /// A UDP port on 127.0.0.1 where Henge listens for the helper's progress lines,
+    /// so each step lands in henge.log. nil: the helper only NSLogs.
+    var logPort: UInt16? = nil
+
+    func withLogPort(_ port: UInt16?) -> HengeJITRequest {
+        var copy = self
+        copy.logPort = port
+        return copy
+    }
 
     static func prepare(pairingData: Data, rsdPort: UInt16? = nil) -> HengeJITRequest {
         HengeJITRequest(operation: .prepare, targetPID: nil,
