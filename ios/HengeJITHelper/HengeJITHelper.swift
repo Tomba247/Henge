@@ -12,6 +12,14 @@ private enum HengeJITWork {
     static let queue = DispatchQueue(label: "com.henge.app.jit-helper")
 
     static func handle(_ request: HengeJITRequest) -> HengeJITRequest.Response {
+        // Each step goes to the system log and, when Henge listens, into henge.log, so a hang shows where it stopped.
+        let sender = HelperLogSender(port: request.logPort)
+        let started = Date()
+        let report: (String) -> Void = { line in
+            NSLog("[HengeJIT] %@", line)
+            sender?.send(String(format: "+%.1fs %@", Date().timeIntervalSince(started), line))
+        }
+        report("\(request.operation.rawValue): helper pid \(getpid()) running")
         let manager = FileManager.default
         let root = manager.urls(for: .libraryDirectory, in: .userDomainMask)[0]
             .appendingPathComponent("StikJIT", isDirectory: true)
@@ -20,13 +28,21 @@ private enum HengeJITWork {
         /// Appended to the reply so Henge's log shows how the port was chosen.
         var portNote = ""
         var needsScan = false
+        // StikJIT 2.0 looks the port up again when it is left at 49152, which would replace the one Henge chose.
+        // Henge picks it here (advertised port, lookup, scan), so StikJIT's own discovery only runs when none was found.
         if let rsdPort = request.rsdPort {
             configuration.rsdPort = rsdPort
+            configuration.automaticallyDiscoverRSDPort = false
         } else if request.operation != .resetDDI {
             // Henge found no advertised port. StikJIT's 49152 is closed when the device picked another at boot.
             let lookup = RSDPortResolver.resolve()
-            NSLog("[HengeJIT] RemotePairing port: %@", lookup.detail)
-            if let port = lookup.port { configuration.rsdPort = port } else { needsScan = true }
+            report("RemotePairing port: \(lookup.detail)")
+            if let port = lookup.port {
+                configuration.rsdPort = port
+                configuration.automaticallyDiscoverRSDPort = false
+            } else {
+                needsScan = true
+            }
             portNote = " [helper port lookup: \(lookup.detail); using \(configuration.rsdPort)]"
         }
 
@@ -46,8 +62,10 @@ private enum HengeJITWork {
             try pairingData.write(to: pairingURL, options: .atomic)
             defer { try? manager.removeItem(at: pairingURL) }
             if needsScan {
+                report("scanning for the RemotePairing port")
                 if let port = findRSDPort(pairingFile: pairingURL, base: configuration) {
                     configuration.rsdPort = port
+                    configuration.automaticallyDiscoverRSDPort = false
                     portNote += " [port scan: using \(port)]"
                 } else {
                     portNote += " [port scan: no RemotePairing port found]"
@@ -58,7 +76,7 @@ private enum HengeJITWork {
             case .prepare:
                 let readiness = StikJIT.prepareDevice(
                     pairingFile: pairingURL, paths: paths, configuration: configuration,
-                    progress: { NSLog("[HengeJIT] prepare: %@", String(describing: $0)) })
+                    progress: { if let line = stageLine($0) { report(line) } })
                 switch readiness {
                 case .ready(let security):
                     return .init(success: true,
@@ -77,6 +95,11 @@ private enum HengeJITWork {
                                   userInfo: [NSLocalizedDescriptionKey:
                                     "The target process or Henge's JIT script was not provided."])
                 }
+                report("enable: target pid \(targetPID), device \(configuration.deviceAddress):\(configuration.rsdPort), "
+                     + "TXM \(StikJIT.isTXMPresent.map { $0 ? "yes" : "no" } ?? "unknown")")
+                // StikJIT reports nothing between a ready device and its script starting: no line after "prepare: ready"
+                // and before "Running …" means it is stuck opening the RSD tunnel or the debugproxy service.
+                var sawScript = false
                 try StikJIT.enableJIT(
                     targetPID: targetPID,
                     pairingFile: pairingURL,
@@ -84,16 +107,36 @@ private enum HengeJITWork {
                     configuration: configuration,
                     script: .customBase64(scriptBase64),
                     forceScript: true,
-                    preparationProgress: { NSLog("[HengeJIT] prepare: %@", String(describing: $0)) },
-                    progress: { NSLog("[HengeJIT] %@", $0) })
+                    preparationProgress: { stage in
+                        if let line = stageLine(stage) { report(line) }
+                        if case .ready = stage { report("enable: opening the RSD tunnel and debugproxy") }
+                    },
+                    progress: { line in
+                        if !sawScript { sawScript = true; report("enable: debugproxy answered") }
+                        report("script: \(line)")
+                    })
+                report("enable: detached")
                 return .init(success: true, message: "Henge detached cleanly from its built-in JIT helper." + portNote,
                              txmPresent: StikJIT.isTXMPresent)
             case .resetDDI:
                 preconditionFailure("Handled above")
             }
         } catch {
+            report("\(request.operation.rawValue) failed: \(error.localizedDescription)")
             return .init(success: false, message: error.localizedDescription + portNote,
                          txmPresent: StikJIT.isTXMPresent)
+        }
+    }
+
+    /// One line per preparation stage; download and mount progress only at the start, so they don't flood the log.
+    private static func stageLine(_ stage: StikJIT.PreparationStage) -> String? {
+        switch stage {
+        case .downloadingDDI(let fraction, let status):
+            return fraction == 0 ? "prepare: downloading the Developer Disk Image (\(status))" : nil
+        case .mountingDDI(let fraction):
+            return fraction == 0 ? "prepare: mounting the Developer Disk Image" : nil
+        default:
+            return "prepare: \(String(describing: stage))"
         }
     }
 
@@ -105,6 +148,7 @@ private enum HengeJITWork {
         func works(_ port: UInt16) -> Bool {
             var probe = base
             probe.rsdPort = port
+            probe.automaticallyDiscoverRSDPort = false
             probe.connectionTimeout = 2
             return (try? StikJIT.isDDIMounted(pairingFile: pairingFile, configuration: probe)) != nil
         }

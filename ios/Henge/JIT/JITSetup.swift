@@ -367,6 +367,7 @@ final class JITCoordinator: ObservableObject {
         if attempt == 1 { status = "Starting Henge's JIT helper…" }
         log("enabling JIT with the built-in helper" + (attempt > 1 ? " (attempt \(attempt))" : ""))
         var readiness: Timer?
+        var helper: HengeJITHelperHandle?
         var finished = false
         let finish: (String?) -> Void = { [weak self] failure in
             guard let self, !finished else { return }
@@ -387,13 +388,17 @@ final class JITCoordinator: ObservableObject {
         }
 
         RemotePairingPortDiscovery.resolve { port in
-            HengeBuiltInJIT.send(
+            helper = HengeBuiltInJIT.send(
                 .enable(targetPID: getpid(), pairingData: pairing, scriptBase64: script, rsdPort: port),
                 started: { [weak self] in
                     if attempt == 1 { self?.status = "Waiting for the helper to attach…" }
                     readiness = Self.waitForDebugger { attached in
-                        finish(attached ? nil : "The helper did not attach within 90 seconds. "
-                                              + "Check that LocalDevVPN is connected, then try again.")
+                        if attached { finish(nil); return }
+                        let message = "The helper did not attach within 90 seconds. "
+                                    + "Check that LocalDevVPN is connected, then try again."
+                        finish(message)
+                        // Stop it: left running it stays stuck, or attaches later on top of the next try's helper.
+                        helper?.cancel(message)
                     }
                 },
                 completion: { [weak self] result in

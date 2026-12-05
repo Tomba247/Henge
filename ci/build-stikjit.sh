@@ -1,13 +1,16 @@
 #!/usr/bin/env bash
-# Rebuild StikJIT 1.9.0 with full-width debugserver addresses. Its shipped
+# Rebuild StikJIT 2.0.1 with full-width debugserver addresses. Its shipped
 # nine-digit packet format truncates JIT mappings above 0xfffffffff on iPads.
+# 2.0.1 is StikJIT's iOS 27 release (Xcode 27.1): 1.9.0's helper hung after the
+# setup check passed on iOS 27.0.1 (enable never answered; Henge gave up at 90 s).
 set -euo pipefail
 
 HENGE_ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 STIKJIT_ROOT="${1:?StikJIT checkout path required}"
-STIKJIT_REV=32287268fa5824f9edce4cb359f5833ce0cf7b00
+STIKJIT_VERSION=2.0.1
+STIKJIT_REV=b3e01a30ded4cd0b27cf1b6bd42f123bbdf49c3a
 
-git clone --depth 1 --branch 1.9.0 https://github.com/StikDebug/StikJIT.git "$STIKJIT_ROOT"
+git clone --depth 1 --branch "$STIKJIT_VERSION" https://github.com/StikDebug/StikJIT.git "$STIKJIT_ROOT"
 test "$(git -C "$STIKJIT_ROOT" rev-parse HEAD)" = "$STIKJIT_REV"
 git -C "$STIKJIT_ROOT" apply "$HENGE_ROOT/ci/stikjit-high-address.patch"
 

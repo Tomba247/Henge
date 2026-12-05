@@ -89,6 +89,16 @@ jobs:
         working-directory: Henge
         run: zsh ios/scripts/fetch_deps.sh
 
+      # Husk vendors an older StikJIT. Build the pinned one (ci/build-stikjit.sh,
+      # with Henge's high-address patch) and use it instead, as Bitrise does.
+      - name: Build StikJIT
+        working-directory: Henge
+        run: |
+          set -euxo pipefail
+          bash ci/build-stikjit.sh "$RUNNER_TEMP/StikJIT"
+          rm -rf ios/deps/StikJIT.xcframework
+          ditto "$RUNNER_TEMP/StikJIT/StikJIT.xcframework" ios/deps/StikJIT.xcframework
+
       - name: Build the restore stack (libirecovery, usbmuxd, idevicerestore)
         working-directory: Henge
         run: zsh tools/build_ios_restore.sh
